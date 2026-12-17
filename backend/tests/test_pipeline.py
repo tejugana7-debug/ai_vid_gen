@@ -119,3 +119,47 @@ def test_cors_origins_parsing(monkeypatch):
     assert "http://localhost:5173" in origins
     assert "https://demo.vercel.app" in origins
     assert "https://custom.example.com" in origins
+
+
+def test_storyboard_retries_and_falls_back_on_503(monkeypatch):
+    monkeypatch.setattr(storyboard, "get_gemini_api_key", lambda: "fake-test-key")
+    monkeypatch.setattr(storyboard.time, "sleep", lambda _s: None)
+    called_models: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            model = kwargs["model"]
+            called_models.append(model)
+            if model == config.GEMINI_MODEL:
+                raise RuntimeError("503 UNAVAILABLE. This model is currently experiencing high demand.")
+            parsed = storyboard._GeminiStoryboard(
+                title="Fallback Model Success",
+                scenes=[
+                    storyboard._GeminiScene(
+                        scene_number=1,
+                        narration="Scene one narration text.",
+                        visual_prompt="Cinematic wide shot one",
+                    ),
+                    storyboard._GeminiScene(
+                        scene_number=2,
+                        narration="Scene two narration text.",
+                        visual_prompt="Cinematic wide shot two",
+                    ),
+                    storyboard._GeminiScene(
+                        scene_number=3,
+                        narration="Scene three narration text.",
+                        visual_prompt="Cinematic wide shot three",
+                    ),
+                ],
+            )
+            return SimpleNamespace(parsed=parsed)
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(storyboard.genai, "Client", FakeClient)
+
+    result = storyboard.generate_storyboard("Resilience test", scene_count=3)
+    assert result.title == "Fallback Model Success"
+    assert called_models == [config.GEMINI_MODEL, config.GEMINI_MODEL, "gemini-2.5-flash-lite"]

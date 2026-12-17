@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from typing import Any
 
 from google import genai
@@ -11,6 +13,17 @@ from pydantic import BaseModel, Field
 
 from app.config import GEMINI_MODEL, get_gemini_api_key
 from app.schemas import SceneItem, StoryboardResponse
+
+logger = logging.getLogger(__name__)
+_FALLBACK_GEMINI_MODELS = (GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-2.0-flash")
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return any(
+        token in msg
+        for token in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "OVERLOADED", "TIMEOUT")
+    )
 
 
 class _GeminiScene(BaseModel):
@@ -57,18 +70,40 @@ Requirements:
 """
 
     client = genai.Client(api_key=api_key)
-    try:
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=_GeminiStoryboard,
-                temperature=0.7,
-            ),
-        )
-    except Exception as exc:
-        raise StoryboardGenerationError(f"Gemini API request failed: {exc}") from exc
+    response = None
+    last_exc: Exception | None = None
+    for model_idx, model_name in enumerate(_FALLBACK_GEMINI_MODELS):
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=_GeminiStoryboard,
+                        temperature=0.7,
+                    ),
+                )
+                break
+            except Exception as exc:
+                last_exc = exc
+                if not _is_transient_gemini_error(exc):
+                    raise StoryboardGenerationError(f"Gemini API request failed: {exc}") from exc
+                logger.warning(
+                    "Gemini model %s attempt %s failed transiently: %s",
+                    model_name,
+                    attempt + 1,
+                    exc,
+                )
+                if attempt == 0:
+                    time.sleep(1.5)
+        if response is not None:
+            break
+        if model_idx < len(_FALLBACK_GEMINI_MODELS) - 1:
+            time.sleep(0.5)
+
+    if response is None:
+        raise StoryboardGenerationError(f"Gemini API request failed: {last_exc}") from last_exc
 
     parsed: Any = getattr(response, "parsed", None)
     if parsed is None:
