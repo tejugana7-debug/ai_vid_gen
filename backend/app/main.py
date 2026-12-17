@@ -21,6 +21,7 @@ from app.config import (
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
     VOICE_PRESETS,
+    get_cors_origins,
     get_ffmpeg_executable,
     get_gemini_api_key,
 )
@@ -42,15 +43,11 @@ app = FastAPI(
     description="Generate storyboards, neural voiceovers, visuals, and compiled MP4 shorts.",
 )
 
+_cors_origins = get_cors_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=_cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

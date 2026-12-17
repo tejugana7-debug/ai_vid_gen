@@ -1,4 +1,5 @@
 import { Clock, Film, ImageIcon, Sparkles, Volume2 } from 'lucide-react'
+import { resolveApiUrl } from '../api/client'
 
 export default function StoryboardEditor({
   title,
@@ -72,7 +73,7 @@ export default function StoryboardEditor({
                 <div className="mb-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
                   {asset?.image_url ? (
                     <img
-                      src={asset.image_url}
+                      src={resolveApiUrl(asset.image_url)}
                       alt={`Scene ${scene.scene_number} preview`}
                       className="aspect-video w-full object-cover"
                     />
@@ -118,7 +119,7 @@ export default function StoryboardEditor({
               {asset?.audio_url && (
                 <div className="mt-3 flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2">
                   <Volume2 className="h-4 w-4 shrink-0 text-indigo-400" />
-                  <audio controls src={asset.audio_url} className="h-8 w-full" />
+                  <audio controls src={resolveApiUrl(asset.audio_url)} className="h-8 w-full" />
                 </div>
               )}
             </article>

@@ -72,6 +72,28 @@ def get_pollinations_api_key() -> str:
     return os.getenv("POLLINATIONS_API_KEY", "").strip()
 
 
+def get_cors_origins() -> list[str]:
+    """Return allowed CORS origins, combining local dev defaults with CORS_ORIGINS."""
+    load_dotenv(dotenv_path=ENV_PATH, override=False)
+    defaults = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+    raw = os.getenv("CORS_ORIGINS", "")
+    extra = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    if "*" in extra:
+        return ["*"]
+    seen: set[str] = set()
+    origins: list[str] = []
+    for origin in [*defaults, *extra]:
+        if origin not in seen:
+            seen.add(origin)
+            origins.append(origin)
+    return origins
+
+
 def get_ffmpeg_executable() -> str | None:
     """Locate FFmpeg via PATH, WinGet install dir, or imageio-ffmpeg fallback."""
     direct = shutil.which("ffmpeg")

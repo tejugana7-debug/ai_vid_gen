@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from app import config
 from app.main import app
 from app.services import storyboard
 from app.services.assets import generate_scene_audio
@@ -110,3 +111,11 @@ def test_audio_and_video_compilation_end_to_end(tmp_path: Path):
     assert out_mp4.exists()
     assert out_mp4.stat().st_size > 10000
     assert abs(total_duration - (d1 + d2)) < 0.5
+
+
+def test_cors_origins_parsing(monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "https://demo.vercel.app/, https://custom.example.com ")
+    origins = config.get_cors_origins()
+    assert "http://localhost:5173" in origins
+    assert "https://demo.vercel.app" in origins
+    assert "https://custom.example.com" in origins

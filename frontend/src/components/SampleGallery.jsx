@@ -1,4 +1,5 @@
 import { Download, PlaySquare } from 'lucide-react'
+import { resolveApiUrl } from '../api/client'
 
 export default function SampleGallery({ samples }) {
   return (
@@ -30,7 +31,7 @@ export default function SampleGallery({ samples }) {
             >
               <div>
                 <video
-                  src={sample.video_url}
+                  src={resolveApiUrl(sample.video_url)}
                   controls
                   preload="metadata"
                   playsInline
@@ -50,7 +51,7 @@ export default function SampleGallery({ samples }) {
 
               <div className="border-t border-slate-800/80 px-4 py-3">
                 <a
-                  href={sample.download_url}
+                  href={resolveApiUrl(sample.download_url)}
                   download
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-indigo-500 hover:text-white"
                 >

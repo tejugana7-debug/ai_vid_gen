@@ -1,4 +1,12 @@
-const API_BASE = '/api'
+const RAW_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+const ORIGIN_BASE = RAW_BASE.replace(/\/api$/i, '')
+const API_BASE = ORIGIN_BASE ? `${ORIGIN_BASE}/api` : '/api'
+
+export function resolveApiUrl(path) {
+  if (!path) return ''
+  if (/^https?:\/\//i.test(path)) return path
+  return ORIGIN_BASE ? `${ORIGIN_BASE}${path.startsWith('/') ? '' : '/'}${path}` : path
+}
 
 async function handleResponse(res) {
   const data = await res.json().catch(() => ({}))

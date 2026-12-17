@@ -1,4 +1,5 @@
 import { Download, Film } from 'lucide-react'
+import { resolveApiUrl } from '../api/client'
 
 export default function VideoPreview({ job }) {
   if (!job || job.stage !== 'completed' || !job.video_url) return null
@@ -19,7 +20,7 @@ export default function VideoPreview({ job }) {
             1280×720 • 24 FPS • {job.duration_seconds?.toFixed(1)}s
           </span>
           <a
-            href={job.download_url}
+            href={resolveApiUrl(job.download_url)}
             download
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-400"
           >
@@ -32,7 +33,7 @@ export default function VideoPreview({ job }) {
       <div className="overflow-hidden rounded-2xl border border-slate-800 bg-black">
         <video
           key={job.video_url}
-          src={job.video_url}
+          src={resolveApiUrl(job.video_url)}
           controls
           playsInline
           className="aspect-video w-full"
