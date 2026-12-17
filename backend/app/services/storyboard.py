@@ -1,0 +1,109 @@
+"""AI Storyboard Generator powered by Google Gemini (gemini-2.5-flash)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+from app.config import GEMINI_MODEL, get_gemini_api_key
+from app.schemas import SceneItem, StoryboardResponse
+
+
+class _GeminiScene(BaseModel):
+    scene_number: int = Field(..., ge=1)
+    narration: str
+    visual_prompt: str
+
+
+class _GeminiStoryboard(BaseModel):
+    title: str
+    scenes: list[_GeminiScene]
+
+
+class StoryboardGenerationError(RuntimeError):
+    """Raised when Gemini storyboard generation fails or is misconfigured."""
+
+
+def generate_storyboard(
+    topic: str,
+    scene_count: int = 4,
+    voice: str = "en-US-AriaNeural",
+    style: str = "Cinematic Documentary",
+) -> StoryboardResponse:
+    """Generate a structured multi-scene storyboard JSON from a user topic."""
+    api_key = get_gemini_api_key()
+    if not api_key:
+        raise StoryboardGenerationError(
+            "GEMINI_API_KEY is not configured in backend/.env. "
+            "Add a free key from Google AI Studio and retry."
+        )
+
+    prompt = f"""You are an expert short-form video director and scriptwriter.
+Create an engaging, cohesive {scene_count}-scene short video storyboard for the topic below.
+
+Topic: {topic}
+Visual Style: {style}
+
+Requirements:
+1. Return an inspiring, concise video title (max 8 words).
+2. Return EXACTLY {scene_count} scenes numbered sequentially from 1 to {scene_count}.
+3. For each scene, write:
+   - "narration": Natural spoken voiceover text, crisp and engaging, 12 to 20 words per scene (so the full {scene_count}-scene video lasts roughly 15 to 30 seconds). No stage directions, no markdown, no speaker labels.
+   - "visual_prompt": Rich, vivid widescreen (16:9) visual description for an AI image generator matching the "{style}" style. Describe subject, setting, lighting, composition, and mood. Do NOT request text overlays, subtitles, watermarks, or split panels.
+"""
+
+    client = genai.Client(api_key=api_key)
+    try:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=_GeminiStoryboard,
+                temperature=0.7,
+            ),
+        )
+    except Exception as exc:
+        raise StoryboardGenerationError(f"Gemini API request failed: {exc}") from exc
+
+    parsed: Any = getattr(response, "parsed", None)
+    if parsed is None:
+        raw_text = (getattr(response, "text", None) or "").strip()
+        if not raw_text:
+            raise StoryboardGenerationError("Gemini returned an empty response.")
+        try:
+            payload = json.loads(raw_text)
+            parsed = _GeminiStoryboard.model_validate(payload)
+        except Exception as exc:
+            raise StoryboardGenerationError(
+                f"Gemini returned invalid JSON storyboard structure: {exc}"
+            ) from exc
+
+    scenes: list[SceneItem] = []
+    for idx, scene in enumerate(parsed.scenes[:scene_count], start=1):
+        narration = " ".join(scene.narration.split())
+        visual_prompt = " ".join(scene.visual_prompt.split())
+        scenes.append(
+            SceneItem(
+                scene_number=idx,
+                narration=narration,
+                visual_prompt=visual_prompt,
+            )
+        )
+
+    if len(scenes) != scene_count:
+        raise StoryboardGenerationError(
+            f"Expected {scene_count} scenes from Gemini, received {len(scenes)}."
+        )
+
+    title = " ".join(parsed.title.split()) or topic[:60]
+    return StoryboardResponse(
+        title=title,
+        topic=topic,
+        voice=voice,
+        scenes=scenes,
+    )

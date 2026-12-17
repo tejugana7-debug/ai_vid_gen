@@ -1,0 +1,29 @@
+# Environment secrets
+.env
+backend/.env
+*.env.local
+
+# Python
+venv/
+backend/venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# Generated runtime media jobs (keep curated showcase samples!)
+backend/storage/jobs/
+backend/storage/temp/
+!backend/samples/
+!backend/samples/**
+
+# IDE & OS
+.vscode/
+.DS_Store
+Thumbs.db

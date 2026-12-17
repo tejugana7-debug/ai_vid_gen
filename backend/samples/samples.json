@@ -1,0 +1,32 @@
+[
+  {
+    "id": "bioluminescence",
+    "filename": "sample_1_bioluminescence.mp4",
+    "title": "Secrets of the Deep Sea Abyss",
+    "topic": "How bioluminescent deep-sea creatures create living light in the abyss",
+    "voice": "en-US-AriaNeural",
+    "scene_count": 4,
+    "duration_seconds": 26.91,
+    "description": "4-scene documentary short exploring deep-sea bioluminescence, narrated by Aria."
+  },
+  {
+    "id": "roman-concrete",
+    "filename": "sample_2_roman_concrete.mp4",
+    "title": "The Secret Behind Ancient Roman Concrete",
+    "topic": "Why ancient Roman concrete self-heals and survives 2,000 years in seawater",
+    "voice": "en-GB-RyanNeural",
+    "scene_count": 4,
+    "duration_seconds": 27.05,
+    "description": "4-scene engineering explainer on self-healing Roman marine concrete, narrated by Ryan."
+  },
+  {
+    "id": "jwst-mirrors",
+    "filename": "sample_3_jwst_mirrors.mp4",
+    "title": "Origami Mirrors Unlocking the Cosmic Dawn",
+    "topic": "How the James Webb Space Telescope uses origami gold mirrors to see cosmic dawn",
+    "voice": "en-US-GuyNeural",
+    "scene_count": 4,
+    "duration_seconds": 24.76,
+    "description": "4-scene space-tech short on JWST gold-coated mirrors, narrated by Guy."
+  }
+]
