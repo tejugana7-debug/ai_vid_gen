@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 from pathlib import Path
 from typing import Sequence
@@ -59,7 +60,7 @@ def compile_video(
             clip = clip.with_effects(effects).with_audio(audio)
             video_clips.append(clip)
 
-        final_clip = concatenate_videoclips(video_clips, method="compose")
+        final_clip = concatenate_videoclips(video_clips, method="chain")
         total_duration = float(final_clip.duration or 0.0)
 
         final_clip.write_videofile(
@@ -67,8 +68,9 @@ def compile_video(
             fps=VIDEO_FPS,
             codec="libx264",
             audio_codec="aac",
-            preset="medium",
-            ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p"],
+            preset="superfast",
+            threads=1,
+            ffmpeg_params=["-movflags", "+faststart", "-pix_fmt", "yuv420p", "-threads", "1"],
             logger=None,
         )
         return round(total_duration, 2)
@@ -92,3 +94,4 @@ def compile_video(
                 audio.close()
             except Exception:
                 pass
+        gc.collect()

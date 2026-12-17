@@ -54,6 +54,7 @@ app.add_middleware(
 
 _JOBS: dict[str, JobStatusResponse] = {}
 _JOBS_LOCK = threading.Lock()
+_RENDER_SEMAPHORE = threading.Semaphore(1)
 
 
 def _update_job(job_id: str, **updates) -> None:
@@ -66,6 +67,15 @@ def _update_job(job_id: str, **updates) -> None:
 
 def _run_render_pipeline(job_id: str, req: RenderRequest) -> None:
     """Execute TTS, visual retrieval, and MoviePy compilation in a background thread."""
+    _RENDER_SEMAPHORE.acquire()
+    try:
+        _execute_render_pipeline(job_id, req)
+    finally:
+        _RENDER_SEMAPHORE.release()
+
+
+def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
+    """Run asset generation and compilation while holding the single render slot."""
     job_dir = JOBS_DIR / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
     total_scenes = len(req.scenes)
