@@ -15,7 +15,12 @@ from app.config import GEMINI_MODEL, get_gemini_api_key
 from app.schemas import SceneItem, StoryboardResponse
 
 logger = logging.getLogger(__name__)
-_FALLBACK_GEMINI_MODELS = (GEMINI_MODEL, "gemini-2.5-flash-lite", "gemini-2.0-flash")
+_FALLBACK_GEMINI_MODELS = (
+    GEMINI_MODEL,
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-latest",
+)
 
 
 def _is_transient_gemini_error(exc: Exception) -> bool:
@@ -24,6 +29,11 @@ def _is_transient_gemini_error(exc: Exception) -> bool:
         token in msg
         for token in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "OVERLOADED", "TIMEOUT")
     )
+
+
+def _is_model_unavailable_error(exc: Exception) -> bool:
+    msg = str(exc).upper()
+    return "404" in msg or "NOT_FOUND" in msg
 
 
 class _GeminiScene(BaseModel):
@@ -90,6 +100,9 @@ Requirements:
                 break
             except Exception as exc:
                 last_exc = exc
+                if _is_model_unavailable_error(exc):
+                    logger.warning("Gemini model %s unavailable (404), trying next fallback.", model_name)
+                    break
                 if not _is_transient_gemini_error(exc):
                     raise StoryboardGenerationError(f"Gemini API request failed: {exc}") from exc
                 logger.warning(

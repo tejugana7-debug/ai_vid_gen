@@ -163,7 +163,41 @@ def test_storyboard_retries_and_falls_back_on_503(monkeypatch):
 
     result = storyboard.generate_storyboard("Resilience test", scene_count=3)
     assert result.title == "Fallback Model Success"
-    assert called_models == [config.GEMINI_MODEL, config.GEMINI_MODEL, "gemini-2.5-flash-lite"]
+    assert called_models == [config.GEMINI_MODEL, config.GEMINI_MODEL, "gemini-3.5-flash"]
+
+
+def test_storyboard_skips_404_model_to_next_fallback(monkeypatch):
+    monkeypatch.setattr(storyboard, "get_gemini_api_key", lambda: "fake-test-key")
+    monkeypatch.setattr(storyboard.time, "sleep", lambda _s: None)
+    called_models: list[str] = []
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            model = kwargs["model"]
+            called_models.append(model)
+            if model == config.GEMINI_MODEL:
+                raise RuntimeError("404 NOT_FOUND. Model no longer available.")
+            parsed = storyboard._GeminiStoryboard(
+                title="404 Fallback Success",
+                scenes=[
+                    storyboard._GeminiScene(
+                        scene_number=i,
+                        narration=f"Scene {i} narration text.",
+                        visual_prompt=f"Cinematic shot {i}",
+                    )
+                    for i in (1, 2, 3)
+                ],
+            )
+            return SimpleNamespace(parsed=parsed)
+
+    class FakeClient:
+        def __init__(self, api_key: str):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(storyboard.genai, "Client", FakeClient)
+    result = storyboard.generate_storyboard("404 fallback test", scene_count=3)
+    assert result.title == "404 Fallback Success"
+    assert called_models == [config.GEMINI_MODEL, "gemini-3.5-flash"]
 
 
 def test_health_reports_free_modes():
