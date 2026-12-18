@@ -110,8 +110,16 @@ def compile_video(
                 total_duration += duration
 
                 fade_len = min(0.3, duration / 4.0)
-                fade_in = min(0.4, duration / 4.0) if idx == 0 else fade_len
-                fade_out_start = max(0.0, duration - fade_len)
+                fade_in = min(0.4, duration / 4.0) if idx == 0 else 0.0
+                fade_out = fade_len if idx == len(scene_pairs) - 1 else 0.0
+                fade_out_start = max(0.0, duration - fade_out)
+
+                fade_filters = []
+                if fade_in > 0:
+                    fade_filters.append(f"fade=t=in:st=0:d={fade_in:.3f}")
+                if fade_out > 0:
+                    fade_filters.append(f"fade=t=out:st={fade_out_start:.3f}:d={fade_out:.3f}")
+                fade_chain = ("," + ",".join(fade_filters)) if fade_filters else ""
 
                 seg_path = tmp_path / f"seg_{idx:03d}.mp4"
                 is_video = media_path.suffix.lower() in _VIDEO_EXTENSIONS
@@ -122,26 +130,41 @@ def compile_video(
                         f"[0:v]scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase,"
                         f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT},"
                         f"fps={VIDEO_FPS},"
-                        "setsar=1,"
-                        f"fade=t=in:st=0:d={fade_in:.3f},"
-                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}[base]"
+                        f"setsar=1{fade_chain}[base]"
                     )
                 else:
+                    # Pronounced 4-pattern camera motion (pan + zoom + tilt) across scenes
                     total_frames = max(12, math.ceil(duration * VIDEO_FPS))
-                    zoom_expr = (
-                        f"1+0.12*(on/{total_frames})"
-                        if idx % 2 == 0
-                        else f"1.12-0.10*(on/{total_frames})"
-                    )
+                    p_expr = f"(on/{total_frames})"
+                    pattern = idx % 4
+                    if pattern == 0:
+                        # Push-in + pan left-to-right
+                        zoom_expr = f"1.06+0.22*{p_expr}"
+                        x_expr = f"(iw-iw/zoom)*(0.12+0.76*{p_expr})"
+                        y_expr = f"(ih-ih/zoom)*(0.48-0.16*{p_expr})"
+                    elif pattern == 1:
+                        # Pull-back + pan right-to-left
+                        zoom_expr = f"1.28-0.22*{p_expr}"
+                        x_expr = f"(iw-iw/zoom)*(0.88-0.76*{p_expr})"
+                        y_expr = f"(ih-ih/zoom)*(0.35+0.22*{p_expr})"
+                    elif pattern == 2:
+                        # Dramatic tilt-up + push-in
+                        zoom_expr = f"1.08+0.20*{p_expr}"
+                        x_expr = "(iw-iw/zoom)*0.50"
+                        y_expr = f"(ih-ih/zoom)*(0.84-0.68*{p_expr})"
+                    else:
+                        # Sweeping horizontal pan + slight zoom
+                        zoom_expr = f"1.18+0.10*{p_expr}"
+                        x_expr = f"(iw-iw/zoom)*(0.05+0.90*{p_expr})"
+                        y_expr = f"(ih-ih/zoom)*(0.30+0.30*{p_expr})"
+
                     input_args = ["-i", str(media_path)]
                     base_filter = (
-                        f"[0:v]scale=2560:1440:force_original_aspect_ratio=increase,"
-                        "crop=2560:1440,"
-                        f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                        "[0:v]scale=3200:1800:force_original_aspect_ratio=increase,"
+                        "crop=3200:1800,"
+                        f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':"
                         f"d={total_frames}:s={VIDEO_WIDTH}x{VIDEO_HEIGHT}:fps={VIDEO_FPS},"
-                        "setsar=1,"
-                        f"fade=t=in:st=0:d={fade_in:.3f},"
-                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}[base]"
+                        f"setsar=1{fade_chain}[base]"
                     )
 
                 caption_text = (
