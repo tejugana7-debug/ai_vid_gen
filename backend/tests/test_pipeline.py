@@ -13,7 +13,7 @@ from PIL import Image
 from app import config
 from app.main import app
 from app.services import assets, storyboard
-from app.services.assets import generate_scene_audio, generate_scene_video, generate_stock_video
+from app.services.assets import generate_scene_audio, generate_stock_video
 from app.services.compiler import compile_video
 
 
@@ -166,80 +166,16 @@ def test_storyboard_retries_and_falls_back_on_503(monkeypatch):
     assert called_models == [config.GEMINI_MODEL, config.GEMINI_MODEL, "gemini-2.5-flash-lite"]
 
 
-def test_video_models_and_health_endpoint():
+def test_health_reports_free_modes():
     client = TestClient(app)
     health_resp = client.get("/api/health")
     assert health_resp.status_code == 200
     body = health_resp.json()
     assert "pollinations_configured" in body
-    assert body["default_video_model"] in config.VALID_VIDEO_MODEL_IDS
-
-    models_resp = client.get("/api/video-models")
-    assert models_resp.status_code == 200
-    ids = {m["id"] for m in models_resp.json()["models"]}
-    assert {"prunaai/p-video", "google/veo-3.1-fast"}.issubset(ids)
+    assert "stock_video_configured" in body
 
 
-def test_generate_scene_video_success_and_fallback(monkeypatch, tmp_path: Path):
-    monkeypatch.setattr(assets, "get_pollinations_api_key", lambda: "test-key")
-    captured = {}
-
-    class FakeResp:
-        def __init__(self, status_code: int, content: bytes, content_type: str):
-            self.status_code = status_code
-            self.content = content
-            self.headers = {"Content-Type": content_type}
-
-        def raise_for_status(self):
-            if self.status_code >= 400:
-                raise RuntimeError(f"HTTP {self.status_code}")
-
-    def fake_get_ok(url, params=None, headers=None, timeout=None):
-        captured["url"] = url
-        captured["params"] = params
-        return FakeResp(200, b"\x00\x00\x00\x20ftypisom" + b"\x01" * 15000, "video/mp4")
-
-    monkeypatch.setattr(assets.requests, "get", fake_get_ok)
-    mp4_out = tmp_path / "scene_1.mp4"
-    jpg_fallback = tmp_path / "scene_1.jpg"
-    path, media_type, used_slide, warning = generate_scene_video(
-        "Glowing jellyfish drifting through deep ocean",
-        mp4_out,
-        jpg_fallback,
-        scene_number=1,
-        duration_seconds=2.4,
-        model="google/veo-3.1-fast",
-    )
-    assert path == mp4_out
-    assert media_type == "video"
-    assert used_slide is False
-    assert warning is None
-    assert captured["params"]["duration"] == 4
-    assert captured["params"]["aspectRatio"] == "16:9"
-
-    def fake_get_402(url, params=None, headers=None, timeout=None):
-        return FakeResp(402, b"quota exceeded", "application/json")
-
-    monkeypatch.setattr(assets.requests, "get", fake_get_402)
-    monkeypatch.setattr(
-        assets,
-        "generate_scene_image",
-        lambda prompt, out_path, **kw: (out_path, False, None),
-    )
-    path2, media_type2, used_slide2, warning2 = generate_scene_video(
-        "Fallback test",
-        tmp_path / "scene_2.mp4",
-        tmp_path / "scene_2.jpg",
-        scene_number=2,
-        duration_seconds=5.0,
-    )
-    assert path2 == tmp_path / "scene_2.jpg"
-    assert media_type2 == "image"
-    assert used_slide2 is False
-    assert "402" in (warning2 or "")
-
-
-def test_video_clip_and_audio_compilation_end_to_end(tmp_path: Path):
+def test_video_clip_and_audio_compilation_with_captions(tmp_path: Path):
     ffmpeg_exe = config.get_ffmpeg_executable()
     assert ffmpeg_exe
 
@@ -270,15 +206,20 @@ def test_video_clip_and_audio_compilation_end_to_end(tmp_path: Path):
     d2 = asyncio.run(generate_scene_audio("Second scene image check.", "en-US-GuyNeural", aud2))
 
     out_mp4 = tmp_path / "mixed_compiled.mp4"
-    total_duration = compile_video([(vid1, aud1), (img2, aud2)], out_mp4)
+    total_duration = compile_video(
+        [(vid1, aud1), (img2, aud2)],
+        out_mp4,
+        captions=["First scene caption line.", "Second scene caption line."],
+    )
     assert out_mp4.exists()
     assert out_mp4.stat().st_size > 10000
     assert abs(total_duration - (d1 + d2)) < 0.5
 
 
-def test_generate_stock_video_pixabay_and_fallback(monkeypatch, tmp_path: Path):
+def test_generate_stock_video_prioritizes_stock_query(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(assets, "get_pixabay_api_key", lambda: "free-pixabay-key")
     monkeypatch.setattr(assets, "get_pexels_api_key", lambda: "")
+    queried: list[str] = []
 
     class FakeJsonResp:
         ok = True
@@ -297,7 +238,11 @@ def test_generate_stock_video_pixabay_and_fallback(monkeypatch, tmp_path: Path):
                 ]
             }
 
-    monkeypatch.setattr(assets.requests, "get", lambda *a, **kw: FakeJsonResp())
+    def fake_get(url, params=None, **kw):
+        queried.append(params["q"])
+        return FakeJsonResp()
+
+    monkeypatch.setattr(assets.requests, "get", fake_get)
 
     def fake_download(url, out_path, headers=None):
         out_path.write_bytes(b"\x00\x00\x00\x20ftypisom" + b"\x02" * 12000)
@@ -306,15 +251,17 @@ def test_generate_stock_video_pixabay_and_fallback(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(assets, "_download_valid_mp4", fake_download)
     mp4_out = tmp_path / "stock_1.mp4"
     path, media_type, used_slide, warning = generate_stock_video(
-        "Glowing jellyfish drifting underwater",
+        "Long descriptive prompt about an agent in rain",
         mp4_out,
         tmp_path / "stock_1.jpg",
         scene_number=1,
+        stock_query="rainy night city",
     )
     assert path == mp4_out
     assert media_type == "video"
     assert used_slide is False
     assert warning is None
+    assert queried[0] == "rainy night city"
 
     monkeypatch.setattr(assets, "get_pixabay_api_key", lambda: "")
     monkeypatch.setattr(

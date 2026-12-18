@@ -6,8 +6,11 @@ import gc
 import math
 import subprocess
 import tempfile
+import textwrap
 from pathlib import Path
 from typing import Sequence
+
+from PIL import Image, ImageDraw, ImageFont
 
 from app.config import VIDEO_FPS, VIDEO_HEIGHT, VIDEO_WIDTH, get_ffmpeg_executable
 from app.services.assets import get_audio_duration
@@ -18,6 +21,49 @@ class VideoCompilationError(RuntimeError):
 
 
 _VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
+
+
+def _create_caption_overlay(caption_text: str, out_png_path: Path) -> None:
+    """Render a crisp semi-transparent caption pill PNG for the bottom of a 1280x720 frame."""
+    cleaned = " ".join(caption_text.split())
+    lines = textwrap.wrap(cleaned, width=56)[:2]
+    ov_height = 148
+    img = Image.new("RGBA", (VIDEO_WIDTH, ov_height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    font = ImageFont.load_default(size=28)
+    line_heights = []
+    line_widths = []
+    for line in lines:
+        bbox = draw.textbbox((0, 0), line, font=font)
+        line_widths.append(bbox[2] - bbox[0])
+        line_heights.append(bbox[3] - bbox[1])
+
+    max_w = max(line_widths) if line_widths else 200
+    total_h = sum(line_heights) + max(0, len(lines) - 1) * 10
+    pad_x, pad_y = 32, 16
+    box_w = min(VIDEO_WIDTH - 80, max_w + pad_x * 2)
+    box_h = total_h + pad_y * 2
+    x0 = (VIDEO_WIDTH - box_w) // 2
+    y0 = ov_height - box_h - 24
+    draw.rounded_rectangle(
+        [(x0, y0), (x0 + box_w, y0 + box_h)],
+        radius=18,
+        fill=(10, 15, 30, 190),
+    )
+
+    y_cursor = y0 + pad_y
+    for line, lh in zip(lines, line_heights):
+        draw.text(
+            (VIDEO_WIDTH // 2, y_cursor + lh // 2),
+            line,
+            fill=(255, 255, 255, 248),
+            font=font,
+            anchor="mm",
+        )
+        y_cursor += lh + 10
+
+    img.save(out_png_path, format="PNG")
 
 
 def _run_ffmpeg(cmd: list[str], context: str) -> None:
@@ -31,14 +77,13 @@ def _run_ffmpeg(cmd: list[str], context: str) -> None:
 def compile_video(
     scene_pairs: Sequence[tuple[Path, Path]],
     output_path: Path,
+    captions: Sequence[str] | None = None,
 ) -> float:
     """
     Assemble ordered (media_path, audio_path) pairs into a 1280x720 24 FPS MP4.
 
-    Accepts either AI-generated video clips (.mp4) or still images (.jpg/.png).
-    Each scene is normalized independently with single-threaded FFmpeg to match its
-    exact audio duration, then joined with concat demuxer stream copy (-c copy) to
-    keep peak memory well under 512 MB.
+    Accepts either stock video clips (.mp4) or AI images (.jpg/.png, animated via Ken Burns).
+    When captions are provided, burns synced narration subtitles onto each scene.
     """
     if not scene_pairs:
         raise VideoCompilationError("No scenes provided for video compilation.")
@@ -65,10 +110,7 @@ def compile_video(
                 total_duration += duration
 
                 fade_len = min(0.3, duration / 4.0)
-                if idx == 0:
-                    fade_in = min(0.4, duration / 4.0)
-                else:
-                    fade_in = fade_len
+                fade_in = min(0.4, duration / 4.0) if idx == 0 else fade_len
                 fade_out_start = max(0.0, duration - fade_len)
 
                 seg_path = tmp_path / f"seg_{idx:03d}.mp4"
@@ -76,31 +118,45 @@ def compile_video(
 
                 if is_video:
                     input_args = ["-stream_loop", "-1", "-i", str(media_path)]
-                    vf = (
-                        f"scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase,"
+                    base_filter = (
+                        f"[0:v]scale={VIDEO_WIDTH}:{VIDEO_HEIGHT}:force_original_aspect_ratio=increase,"
                         f"crop={VIDEO_WIDTH}:{VIDEO_HEIGHT},"
                         f"fps={VIDEO_FPS},"
                         "setsar=1,"
                         f"fade=t=in:st=0:d={fade_in:.3f},"
-                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}"
+                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}[base]"
                     )
                 else:
-                    # Smooth alternating Ken Burns motion on image scenes so output is never static
                     total_frames = max(12, math.ceil(duration * VIDEO_FPS))
-                    if idx % 2 == 0:
-                        zoom_expr = f"1+0.12*(on/{total_frames})"
-                    else:
-                        zoom_expr = f"1.12-0.10*(on/{total_frames})"
+                    zoom_expr = (
+                        f"1+0.12*(on/{total_frames})"
+                        if idx % 2 == 0
+                        else f"1.12-0.10*(on/{total_frames})"
+                    )
                     input_args = ["-i", str(media_path)]
-                    vf = (
-                        f"scale=2560:1440:force_original_aspect_ratio=increase,"
-                        f"crop=2560:1440,"
+                    base_filter = (
+                        f"[0:v]scale=2560:1440:force_original_aspect_ratio=increase,"
+                        "crop=2560:1440,"
                         f"zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                         f"d={total_frames}:s={VIDEO_WIDTH}x{VIDEO_HEIGHT}:fps={VIDEO_FPS},"
                         "setsar=1,"
                         f"fade=t=in:st=0:d={fade_in:.3f},"
-                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}"
+                        f"fade=t=out:st={fade_out_start:.3f}:d={fade_len:.3f}[base]"
                     )
+
+                caption_text = (
+                    " ".join(captions[idx].split())
+                    if captions and idx < len(captions) and captions[idx]
+                    else ""
+                )
+                if caption_text:
+                    cap_png = tmp_path / f"cap_{idx:03d}.png"
+                    _create_caption_overlay(caption_text, cap_png)
+                    extra_inputs = ["-loop", "1", "-framerate", str(VIDEO_FPS), "-i", str(cap_png)]
+                    filter_complex = f"{base_filter};[base][2:v]overlay=0:H-h:shortest=1[vout]"
+                else:
+                    extra_inputs = []
+                    filter_complex = f"{base_filter};[base]null[vout]"
 
                 cmd = [
                     ffmpeg_exe,
@@ -108,14 +164,15 @@ def compile_video(
                     *input_args,
                     "-i",
                     str(audio_path),
+                    *extra_inputs,
+                    "-filter_complex",
+                    filter_complex,
                     "-map",
-                    "0:v:0",
+                    "[vout]",
                     "-map",
                     "1:a:0",
                     "-t",
                     f"{duration:.3f}",
-                    "-vf",
-                    vf,
                     "-c:v",
                     "libx264",
                     "-preset",

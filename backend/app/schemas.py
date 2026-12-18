@@ -13,6 +13,7 @@ class SceneItem(BaseModel):
     scene_number: int = Field(..., ge=1, le=10)
     narration: str = Field(..., min_length=3, max_length=600)
     visual_prompt: str = Field(..., min_length=3, max_length=800)
+    stock_query: str = Field(default="", max_length=120)
 
 
 class StoryboardRequest(BaseModel):
@@ -41,7 +42,7 @@ class StoryboardResponse(BaseModel):
     scenes: list[SceneItem]
 
 
-GenerationMode = Literal["video", "stock", "image"]
+GenerationMode = Literal["stock", "image"]
 
 
 class RenderRequest(BaseModel):
@@ -50,8 +51,7 @@ class RenderRequest(BaseModel):
     title: str = Field(default="AI Short Video", min_length=1, max_length=140)
     topic: str = Field(default="", max_length=500)
     voice: str = Field(default="en-US-AriaNeural")
-    generation_mode: GenerationMode = "video"
-    video_model: str | None = None
+    generation_mode: GenerationMode = "stock"
     scenes: list[SceneItem] = Field(..., min_length=3, max_length=5)
 
 

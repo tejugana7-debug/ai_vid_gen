@@ -30,6 +30,7 @@ class _GeminiScene(BaseModel):
     scene_number: int = Field(..., ge=1)
     narration: str
     visual_prompt: str
+    stock_query: str = ""
 
 
 class _GeminiStoryboard(BaseModel):
@@ -64,9 +65,11 @@ Visual Style: {style}
 Requirements:
 1. Return an inspiring, concise video title (max 8 words).
 2. Return EXACTLY {scene_count} scenes numbered sequentially from 1 to {scene_count}.
-3. For each scene, write:
+3. Maintain strict visual continuity across ALL {scene_count} scenes: establish one consistent setting, color palette, lighting, and recurring subject/character description (if applicable) so the scenes flow as one connected story rather than unrelated clips.
+4. For each scene, write:
    - "narration": Natural spoken voiceover text, crisp and engaging, 12 to 20 words per scene (so the full {scene_count}-scene video lasts roughly 15 to 30 seconds). No stage directions, no markdown, no speaker labels.
-   - "visual_prompt": Rich, vivid widescreen (16:9) visual description for an AI video/image generator matching the "{style}" style. Describe subject, dynamic motion/action, camera movement, setting, lighting, and mood. Do NOT request text overlays, subtitles, watermarks, or split panels.
+   - "visual_prompt": Rich, vivid widescreen (16:9) visual description matching the "{style}" style, repeating key character/setting/lighting details so every scene looks visually connected. Do NOT request text overlays, subtitles, watermarks, or split panels.
+   - "stock_query": A concise 2 to 3 word concrete stock-video search phrase anchored to the shared setting/subject (e.g., "rainy night city", "dark alley running", "city rooftop night") suitable for Pixabay/Pexels footage search.
 """
 
     client = genai.Client(api_key=api_key)
@@ -122,11 +125,13 @@ Requirements:
     for idx, scene in enumerate(parsed.scenes[:scene_count], start=1):
         narration = " ".join(scene.narration.split())
         visual_prompt = " ".join(scene.visual_prompt.split())
+        stock_query = " ".join((getattr(scene, "stock_query", "") or "").split())[:120]
         scenes.append(
             SceneItem(
                 scene_number=idx,
                 narration=narration,
                 visual_prompt=visual_prompt,
+                stock_query=stock_query,
             )
         )
 

@@ -4,7 +4,6 @@ import {
   fetchHealth,
   fetchJobStatus,
   fetchSamples,
-  fetchVideoModels,
   fetchVoices,
   generateStoryboard,
   startRenderJob,
@@ -31,7 +30,6 @@ const STYLE_OPTIONS = [
 export default function App() {
   const [health, setHealth] = useState(null)
   const [voices, setVoices] = useState([])
-  const [videoModels, setVideoModels] = useState([])
   const [samples, setSamples] = useState([])
 
   const [topic, setTopic] = useState('')
@@ -39,7 +37,6 @@ export default function App() {
   const [voice, setVoice] = useState('en-US-AriaNeural')
   const [style, setStyle] = useState(STYLE_OPTIONS[0])
   const [generationMode, setGenerationMode] = useState('image')
-  const [videoModel, setVideoModel] = useState('prunaai/p-video')
 
   const [isGeneratingScript, setIsGeneratingScript] = useState(false)
   const [storyboardTitle, setStoryboardTitle] = useState('')
@@ -62,12 +59,6 @@ export default function App() {
       .then((res) => {
         setVoices(res.voices || [])
         if (res.voices?.length) setVoice(res.voices[0].id)
-      })
-      .catch(() => {})
-    fetchVideoModels()
-      .then((res) => {
-        setVideoModels(res.models || [])
-        if (res.default_model) setVideoModel(res.default_model)
       })
       .catch(() => {})
     fetchSamples().then(setSamples).catch(() => {})
@@ -127,7 +118,6 @@ export default function App() {
         topic: topic.trim(),
         voice,
         generation_mode: generationMode,
-        video_model: generationMode === 'video' ? videoModel : null,
         scenes,
       })
       setJob(created)
@@ -193,7 +183,7 @@ export default function App() {
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {health.stock_video_configured ? 'Stock Video: Ready' : 'Motion: Ken Burns (Free)'}
+                {health.stock_video_configured ? 'Stock Video: Ready' : 'AI Visuals + Captions'}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -321,58 +311,35 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Visual Generation Mode
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'image', label: 'Ken Burns (Free)' },
-                    { id: 'stock', label: 'Stock Video' },
-                    { id: 'video', label: 'AI Video (Paid)' },
-                  ].map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      disabled={isGeneratingScript || isRendering}
-                      onClick={() => setGenerationMode(mode.id)}
-                      className={`rounded-xl border px-2 py-2.5 text-xs font-semibold transition sm:text-sm ${
-                        generationMode === mode.id
-                          ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
-                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="video-model-select"
-                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400"
-                >
-                  AI Video Model
-                </label>
-                <select
-                  id="video-model-select"
-                  value={videoModel}
-                  onChange={(e) => setVideoModel(e.target.value)}
-                  disabled={generationMode !== 'video' || isGeneratingScript || isRendering}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white outline-none transition focus:border-indigo-500 disabled:opacity-50"
-                >
-                  {videoModels.length ? (
-                    videoModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="prunaai/p-video">P-Video 720p (Fast &amp; Budget)</option>
-                  )}
-                </select>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Visual Generation Mode (Free APIs + Burned-In Captions)
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[
+                  {
+                    id: 'stock',
+                    label: 'Stock Video (Pixabay / Pexels)',
+                  },
+                  {
+                    id: 'image',
+                    label: 'AI Visuals + Motion (Pollinations)',
+                  },
+                ].map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    disabled={isGeneratingScript || isRendering}
+                    onClick={() => setGenerationMode(mode.id)}
+                    className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
+                      generationMode === mode.id
+                        ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -425,6 +392,7 @@ export default function App() {
           sceneAssets={job?.scene_assets}
           onRender={handleRenderVideo}
           isRendering={Boolean(isRendering)}
+          generationMode={generationMode}
         />
 
         {/* Sample Showcase Gallery */}

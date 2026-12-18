@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 import threading
 import time
 import uuid
@@ -16,15 +17,12 @@ from fastapi.responses import FileResponse
 from app.config import (
     JOBS_DIR,
     SAMPLES_DIR,
-    VALID_VIDEO_MODEL_IDS,
     VALID_VOICE_IDS,
     VIDEO_FPS,
     VIDEO_HEIGHT,
-    VIDEO_MODEL_PRESETS,
     VIDEO_WIDTH,
     VOICE_PRESETS,
     get_cors_origins,
-    get_default_video_model,
     get_ffmpeg_executable,
     get_gemini_api_key,
     get_pexels_api_key,
@@ -42,7 +40,6 @@ from app.schemas import (
 from app.services.assets import (
     generate_scene_audio,
     generate_scene_image,
-    generate_scene_video,
     generate_stock_video,
 )
 from app.services.compiler import compile_video
@@ -114,16 +111,11 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
     used_urls: set[str] = set()
 
     try:
-        skip_paid_video = False
+        job_seed = random.randint(1000, 999999)
         for idx, scene in enumerate(req.scenes):
             num = scene.scene_number
             base_pct = 10 + int((idx / total_scenes) * 60)
-            if req.generation_mode == "video":
-                asset_label = "AI video clip"
-            elif req.generation_mode == "stock":
-                asset_label = "stock video clip"
-            else:
-                asset_label = "animated visual"
+            asset_label = "stock video clip" if req.generation_mode == "stock" else "AI visual"
             _update_job(
                 job_id,
                 progress_pct=base_pct,
@@ -143,32 +135,22 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
             if idx > 0:
                 time.sleep(1.0)
 
-            if req.generation_mode == "video":
-                media_path, media_type, used_fallback, warning = generate_scene_video(
-                    scene.visual_prompt,
-                    video_path,
-                    image_path,
-                    scene_number=num,
-                    duration_seconds=duration,
-                    model=req.video_model,
-                    used_urls=used_urls,
-                    skip_paid_video=skip_paid_video,
-                )
-                if warning and "HTTP 402" in warning:
-                    skip_paid_video = True
-            elif req.generation_mode == "stock":
+            if req.generation_mode == "stock":
                 media_path, media_type, used_fallback, warning = generate_stock_video(
                     scene.visual_prompt,
                     video_path,
                     image_path,
                     scene_number=num,
+                    seed=job_seed,
                     used_urls=used_urls,
+                    stock_query=scene.stock_query,
                 )
             else:
                 media_path, used_fallback, warning = generate_scene_image(
                     scene.visual_prompt,
                     image_path,
                     scene_number=num,
+                    seed=job_seed,
                     used_urls=used_urls,
                 )
                 media_type = "image"
@@ -201,11 +183,15 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
             job_id,
             stage="rendering_video",
             progress_pct=78,
-            message="Compiling scenes, transitions, and audio into 24 FPS MP4...",
+            message="Compiling scenes, captions, transitions, and audio into 24 FPS MP4...",
         )
 
         output_mp4 = job_dir / "output.mp4"
-        total_duration = compile_video(scene_pairs, output_mp4)
+        total_duration = compile_video(
+            scene_pairs,
+            output_mp4,
+            captions=[s.narration for s in req.scenes],
+        )
 
         _update_job(
             job_id,
@@ -242,7 +228,6 @@ def health_check():
         "pollinations_configured": pollinations_configured,
         "stock_video_configured": stock_video_configured,
         "ffmpeg_available": bool(ffmpeg_path),
-        "default_video_model": get_default_video_model(),
         "video_spec": {
             "width": VIDEO_WIDTH,
             "height": VIDEO_HEIGHT,
@@ -255,15 +240,6 @@ def health_check():
 def list_voices():
     """Return available edge-tts narrator voice presets."""
     return {"voices": VOICE_PRESETS}
-
-
-@app.get("/api/video-models")
-def list_video_models():
-    """Return supported Pollinations AI video models."""
-    return {
-        "models": VIDEO_MODEL_PRESETS,
-        "default_model": get_default_video_model(),
-    }
 
 
 @app.post("/api/storyboard", response_model=StoryboardResponse)
@@ -286,8 +262,6 @@ def start_render_job(req: RenderRequest):
     """Start asynchronous audio/visual generation and FFmpeg MP4 compilation."""
     if req.voice not in VALID_VOICE_IDS:
         raise HTTPException(status_code=400, detail=f"Unsupported voice preset: {req.voice}")
-    if req.video_model and req.video_model not in VALID_VIDEO_MODEL_IDS:
-        raise HTTPException(status_code=400, detail=f"Unsupported video model: {req.video_model}")
 
     job_id = uuid.uuid4().hex[:12]
     initial_status = JobStatusResponse(

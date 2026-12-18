@@ -26,11 +26,6 @@ export async function fetchVoices() {
   return handleResponse(res)
 }
 
-export async function fetchVideoModels() {
-  const res = await fetch(`${API_BASE}/video-models`)
-  return handleResponse(res)
-}
-
 export async function fetchSamples() {
   const res = await fetch(`${API_BASE}/samples`)
   return handleResponse(res)

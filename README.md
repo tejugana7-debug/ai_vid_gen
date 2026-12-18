@@ -13,10 +13,10 @@ Turn any topic into an editable multi-scene storyboard, synthesize neural voiceo
   - **5 Visual Styles**: `Cinematic Documentary`, `Vibrant 3D Animation`, `Minimalist Editorial`, `Sci-Fi Concept Art`, and `Warm Watercolor Illustration`.
   - **6 Neural Narrator Voices (`edge-tts`)**: `en-US-AriaNeural`, `en-US-GuyNeural`, `en-US-JennyNeural`, `en-GB-SoniaNeural`, `en-GB-RyanNeural`, and `en-AU-NatashaNeural`.
 - **Editable Storyboard Editor**: Review and edit the video title, per-scene narration text, and visual prompts before rendering, with live image and audio previews as assets complete.
-- **Free Motion Alternatives & Visual Pipeline**:
-  - **Ken Burns Motion (Free, Zero-Key Default)**: Every image scene (from Pollinations Images, Openverse CC photography, or Pillow fallback) is animated with smooth alternating FFmpeg `zoompan` camera zoom/pan motion instead of static slides.
-  - **Free HD Stock Video (`PIXABAY_API_KEY` / `PEXELS_API_KEY`)**: Optional 100% free stock `.mp4` video clips per scene (no credit card required for Pixabay), automatically matched and normalized to each scene's narration length.
-  - **AI Video Mode (Optional Paid Pollinations Key)**: Supports `gen.pollinations.ai/video` models (`prunaai/p-video`, `bytedance/seedance-1-pro-fast`, `lightricks/ltx-2.5-fast`, `alibaba/wan-3.0`, `google/veo-3.1-fast`) with automatic fallback to stock video and Ken Burns motion.
+- **Free Motion & Visual Continuity Pipeline**:
+  - **Stock Video Mode (Free `PIXABAY_API_KEY` / `PEXELS_API_KEY`)**: Gemini outputs theme-locked 2–3 word `stock_query` keywords per scene so Pixabay/Pexels clips share a cohesive setting and fit each scene's narration length.
+  - **AI Visuals + Motion Mode (Free Pollinations Image / Openverse + Ken Burns)**: Uses a shared per-job seed for consistent visual style, animated with smooth alternating FFmpeg `zoompan` camera motion.
+  - **Synced Burned-In Captions**: Automatically renders crisp, portable narration subtitles onto every scene alongside `edge-tts` voiceover and smooth fades.
 - **Low-Memory 24 FPS MP4 Compilation**: Uses single-threaded FFmpeg per-scene normalization (looping/trimming video clips or encoding image fallbacks to exact `edge-tts` narration durations at `1280×720`, `24` FPS, `libx264`/`aac`) and `concat` stream copy (`-c copy`, `-movflags +faststart`) to stay within Render's 512 MB RAM limit.
 - **Live 3-Stage Pipeline Stepper**: Tracks progress across `Generating Script` -> `Generating Visuals & Voiceover` -> `Rendering MP4`, plus an embedded HTML5 `<video>` player and one-click MP4 download.
 - **Sample Showcase Gallery**: Includes 3 pre-generated 15–30s showcase MP4s ready for instant playback and download.
@@ -89,9 +89,8 @@ ai_vid_gen/
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Reports `GEMINI_API_KEY`, `POLLINATIONS_API_KEY`, FFmpeg availability, and video specs |
+| `GET` | `/api/health` | Reports `GEMINI_API_KEY`, `PIXABAY_API_KEY`/`PEXELS_API_KEY`, FFmpeg availability, and video specs |
 | `GET` | `/api/voices` | Lists supported `edge-tts` narrator voice presets |
-| `GET` | `/api/video-models` | Lists supported Pollinations AI video generation models |
 | `POST` | `/api/storyboard` | Generates an editable 3–5 scene storyboard via Gemini |
 | `POST` | `/api/render` | Queues a background render job and returns `job_id` |
 | `GET` | `/api/jobs/{job_id}` | Polls render stage, progress percentage, warnings, and asset/video URLs |

@@ -9,6 +9,7 @@ export default function StoryboardEditor({
   sceneAssets,
   onRender,
   isRendering,
+  generationMode,
 }) {
   if (!scenes?.length) return null
 
@@ -125,6 +126,24 @@ export default function StoryboardEditor({
                   }
                   className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-300 outline-none transition focus:border-indigo-500 disabled:opacity-60"
                 />
+
+                {generationMode === 'stock' && (
+                  <div className="mt-2.5">
+                    <label className="mb-1 block text-xs font-medium text-slate-400">
+                      Stock Search Keywords (2–3 words)
+                    </label>
+                    <input
+                      type="text"
+                      value={scene.stock_query || ''}
+                      disabled={isRendering}
+                      placeholder="e.g., rainy night city"
+                      onChange={(e) =>
+                        onSceneChange(scene.scene_number, 'stock_query', e.target.value)
+                      }
+                      className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-indigo-200 outline-none transition focus:border-indigo-500 disabled:opacity-60"
+                    />
+                  </div>
+                )}
               </div>
 
               {asset?.audio_url && (
