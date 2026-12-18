@@ -36,7 +36,8 @@ export default function App() {
   const [sceneCount, setSceneCount] = useState(4)
   const [voice, setVoice] = useState('en-US-AriaNeural')
   const [style, setStyle] = useState(STYLE_OPTIONS[0])
-  const [generationMode, setGenerationMode] = useState('image')
+  const [generationMode, setGenerationMode] = useState('ai_video')
+  const [audioMode, setAudioMode] = useState('voiceover')
 
   const [isGeneratingScript, setIsGeneratingScript] = useState(false)
   const [storyboardTitle, setStoryboardTitle] = useState('')
@@ -50,8 +51,12 @@ export default function App() {
     fetchHealth()
       .then((res) => {
         setHealth(res)
-        if (res?.stock_video_configured) {
+        if (res?.hf_video_configured) {
+          setGenerationMode('ai_video')
+        } else if (res?.stock_video_configured) {
           setGenerationMode('stock')
+        } else {
+          setGenerationMode('image')
         }
       })
       .catch(() => {})
@@ -118,6 +123,8 @@ export default function App() {
         topic: topic.trim(),
         voice,
         generation_mode: generationMode,
+        audio_mode: audioMode,
+        chain_scenes: true,
         scenes,
       })
       setJob(created)
@@ -177,13 +184,17 @@ export default function App() {
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
-                  health.stock_video_configured
+                  health.hf_video_configured
                     ? 'bg-emerald-500/15 text-emerald-300'
                     : 'bg-indigo-500/15 text-indigo-300'
                 }`}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {health.stock_video_configured ? 'Stock Video: Ready' : 'AI Visuals + Captions'}
+                {health.hf_video_configured
+                  ? 'HF AI Video: Ready'
+                  : health.stock_video_configured
+                    ? 'Stock Video: Ready'
+                    : 'AI Visuals + Motion'}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -311,35 +322,58 @@ export default function App() {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Visual Generation Mode (Free APIs + Burned-In Captions)
-              </label>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {[
-                  {
-                    id: 'stock',
-                    label: 'Stock Video (Pixabay / Pexels)',
-                  },
-                  {
-                    id: 'image',
-                    label: 'AI Visuals + Motion (Pollinations)',
-                  },
-                ].map((mode) => (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    disabled={isGeneratingScript || isRendering}
-                    onClick={() => setGenerationMode(mode.id)}
-                    className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${
-                      generationMode === mode.id
-                        ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
-                        : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Visual Generation Mode (Free APIs)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'ai_video', label: 'AI Video (HF I2V)' },
+                    { id: 'stock', label: 'Stock Video' },
+                    { id: 'image', label: 'AI Motion' },
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      disabled={isGeneratingScript || isRendering}
+                      onClick={() => setGenerationMode(mode.id)}
+                      className={`rounded-xl border px-2 py-2.5 text-xs font-semibold transition sm:text-sm ${
+                        generationMode === mode.id
+                          ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Audio Mode
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'native', label: 'Native AI Sound (No Narrator)' },
+                    { id: 'voiceover', label: 'AI Voiceover + Captions' },
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      disabled={isGeneratingScript || isRendering}
+                      onClick={() => setAudioMode(mode.id)}
+                      className={`rounded-xl border px-2 py-2.5 text-xs font-semibold transition sm:text-sm ${
+                        audioMode === mode.id
+                          ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+                          : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 

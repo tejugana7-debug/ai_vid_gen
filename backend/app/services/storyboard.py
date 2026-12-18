@@ -78,7 +78,7 @@ Requirements:
 3. Maintain strict visual continuity across ALL {scene_count} scenes: establish one consistent setting, color palette, lighting, and recurring subject/character description (if applicable) so the scenes flow as one connected story rather than unrelated clips.
 4. For each scene, write:
    - "narration": Natural spoken voiceover text, crisp and engaging, 12 to 20 words per scene (so the full {scene_count}-scene video lasts roughly 15 to 30 seconds). No stage directions, no markdown, no speaker labels.
-   - "visual_prompt": Rich, vivid widescreen (16:9) visual description matching the "{style}" style, repeating key character/setting/lighting details so every scene looks visually connected. Do NOT request text overlays, subtitles, watermarks, or split panels.
+   - "visual_prompt": Rich, vivid widescreen (16:9) visual and motion description matching the "{style}" style. Repeat key character, outfit, setting, and lighting details so every scene flows as one connected video, and describe active movement and natural ambient sounds/action. Do NOT request text overlays, subtitles, watermarks, or split panels.
    - "stock_query": A concise 2 to 3 word concrete stock-video search phrase anchored to the shared setting/subject (e.g., "rainy night city", "dark alley running", "city rooftop night") suitable for Pixabay/Pexels footage search.
 """
 

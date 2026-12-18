@@ -25,6 +25,7 @@ from app.config import (
     get_cors_origins,
     get_ffmpeg_executable,
     get_gemini_api_key,
+    get_hf_token,
     get_pexels_api_key,
     get_pixabay_api_key,
     get_pollinations_api_key,
@@ -38,9 +39,12 @@ from app.schemas import (
     StoryboardResponse,
 )
 from app.services.assets import (
+    extract_last_frame,
+    generate_hf_ai_video,
     generate_scene_audio,
     generate_scene_image,
     generate_stock_video,
+    probe_video_stream_info,
 )
 from app.services.compiler import compile_video
 from app.services.storyboard import StoryboardGenerationError, generate_storyboard
@@ -107,35 +111,68 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-    scene_pairs: list[tuple[Path, Path]] = []
+    scene_pairs: list[tuple[Path, Path | None]] = []
     used_urls: set[str] = set()
 
     try:
         job_seed = random.randint(1000, 999999)
+        prev_last_frame: Path | None = None
+        skip_hf_video = False
+
         for idx, scene in enumerate(req.scenes):
             num = scene.scene_number
             base_pct = 10 + int((idx / total_scenes) * 60)
-            asset_label = "stock video clip" if req.generation_mode == "stock" else "AI visual"
+            if req.generation_mode == "ai_video":
+                asset_label = "AI video (HF I2V)"
+            elif req.generation_mode == "stock":
+                asset_label = "stock video clip"
+            else:
+                asset_label = "AI visual"
+            audio_note = "native audio" if req.audio_mode == "native" else "voiceover"
             _update_job(
                 job_id,
                 progress_pct=base_pct,
-                message=f"Scene {idx + 1}/{total_scenes}: Generating voiceover & {asset_label}...",
+                message=f"Scene {idx + 1}/{total_scenes}: Generating {audio_note} & {asset_label}...",
             )
 
             audio_filename = f"scene_{num}.mp3"
             image_filename = f"scene_{num}.jpg"
             video_filename = f"scene_{num}.mp4"
-            audio_path = job_dir / audio_filename
+            audio_path: Path | None = job_dir / audio_filename
             image_path = job_dir / image_filename
             video_path = job_dir / video_filename
 
-            duration = loop.run_until_complete(
-                generate_scene_audio(scene.narration, req.voice, audio_path)
-            )
+            if req.audio_mode == "voiceover":
+                duration = loop.run_until_complete(
+                    generate_scene_audio(scene.narration, req.voice, audio_path)
+                )
+            else:
+                audio_path = None
+                duration = 4.5
+
             if idx > 0:
                 time.sleep(1.0)
 
-            if req.generation_mode == "stock":
+            if req.generation_mode == "ai_video":
+                media_path, media_type, used_fallback, warning = generate_hf_ai_video(
+                    scene.visual_prompt,
+                    video_path,
+                    image_path,
+                    scene_number=num,
+                    duration_seconds=duration,
+                    seed=job_seed,
+                    start_frame_path=prev_last_frame if req.chain_scenes else None,
+                    used_urls=used_urls,
+                    skip_hf_video=skip_hf_video,
+                )
+                if warning and "quota" in warning.lower():
+                    skip_hf_video = True
+                if media_type == "video" and req.chain_scenes:
+                    next_start = job_dir / f"last_frame_{num}.jpg"
+                    prev_last_frame = extract_last_frame(media_path, next_start)
+                else:
+                    prev_last_frame = None
+            elif req.generation_mode == "stock":
                 media_path, media_type, used_fallback, warning = generate_stock_video(
                     scene.visual_prompt,
                     video_path,
@@ -155,6 +192,12 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
                 )
                 media_type = "image"
 
+            if req.audio_mode == "native":
+                if media_type == "video":
+                    duration, _ = probe_video_stream_info(media_path)
+                else:
+                    duration = 4.0
+
             if warning:
                 warnings.append(warning)
 
@@ -163,7 +206,7 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
                     "media_type": media_type,
                     "image_url": f"/api/jobs/{job_id}/assets/{image_filename}" if media_type == "image" else None,
                     "video_url": f"/api/jobs/{job_id}/assets/{video_filename}" if media_type == "video" else None,
-                    "audio_url": f"/api/jobs/{job_id}/assets/{audio_filename}",
+                    "audio_url": f"/api/jobs/{job_id}/assets/{audio_filename}" if audio_path else None,
                     "duration_seconds": round(duration, 2),
                     "used_fallback_visual": used_fallback,
                 }
@@ -183,14 +226,14 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
             job_id,
             stage="rendering_video",
             progress_pct=78,
-            message="Compiling scenes, captions, transitions, and audio into 24 FPS MP4...",
+            message="Compiling scenes, transitions, and audio into 24 FPS MP4...",
         )
 
         output_mp4 = job_dir / "output.mp4"
         total_duration = compile_video(
             scene_pairs,
             output_mp4,
-            captions=[s.narration for s in req.scenes],
+            captions=[s.narration for s in req.scenes] if req.audio_mode == "voiceover" else None,
         )
 
         _update_job(
@@ -217,16 +260,18 @@ def _execute_render_pipeline(job_id: str, req: RenderRequest) -> None:
 
 @app.get("/api/health")
 def health_check():
-    """Return environment readiness for Gemini, Pollinations, stock video, and FFmpeg."""
+    """Return environment readiness for Gemini, HF Video, stock video, and FFmpeg."""
     ffmpeg_path = get_ffmpeg_executable()
     gemini_configured = bool(get_gemini_api_key())
     pollinations_configured = bool(get_pollinations_api_key())
     stock_video_configured = bool(get_pixabay_api_key() or get_pexels_api_key())
+    hf_video_configured = bool(get_hf_token())
     return {
         "status": "ok",
         "gemini_configured": gemini_configured,
         "pollinations_configured": pollinations_configured,
         "stock_video_configured": stock_video_configured,
+        "hf_video_configured": hf_video_configured,
         "ffmpeg_available": bool(ffmpeg_path),
         "video_spec": {
             "width": VIDEO_WIDTH,

@@ -84,6 +84,12 @@ def get_pexels_api_key() -> str:
     return os.getenv("PEXELS_API_KEY", "").strip()
 
 
+def get_hf_token() -> str:
+    """Return optional free HF_TOKEN for Hugging Face ZeroGPU Image-to-Video Spaces."""
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    return os.getenv("HF_TOKEN", "").strip()
+
+
 def get_cors_origins() -> list[str]:
     """Return allowed CORS origins, combining local dev defaults with CORS_ORIGINS."""
     load_dotenv(dotenv_path=ENV_PATH, override=False)

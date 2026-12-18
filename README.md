@@ -13,10 +13,11 @@ Turn any topic into an editable multi-scene storyboard, synthesize neural voiceo
   - **5 Visual Styles**: `Cinematic Documentary`, `Vibrant 3D Animation`, `Minimalist Editorial`, `Sci-Fi Concept Art`, and `Warm Watercolor Illustration`.
   - **6 Neural Narrator Voices (`edge-tts`)**: `en-US-AriaNeural`, `en-US-GuyNeural`, `en-US-JennyNeural`, `en-GB-SoniaNeural`, `en-GB-RyanNeural`, and `en-AU-NatashaNeural`.
 - **Editable Storyboard Editor**: Review and edit the video title, per-scene narration text, and visual prompts before rendering, with live image and audio previews as assets complete.
-- **Free Motion & Visual Continuity Pipeline**:
-  - **Stock Video Mode (Free `PIXABAY_API_KEY` / `PEXELS_API_KEY`)**: Gemini outputs theme-locked 2–3 word `stock_query` keywords per scene so Pixabay/Pexels clips share a cohesive setting and fit each scene's narration length.
-  - **AI Visuals + Motion Mode (Free Pollinations Image / Openverse + Ken Burns)**: Uses a shared per-job seed for consistent visual style, animated with smooth alternating FFmpeg `zoompan` camera motion.
-  - **Synced Burned-In Captions**: Automatically renders crisp, portable narration subtitles onto every scene alongside `edge-tts` voiceover and smooth fades.
+- **Free AI Video & Continuity Pipeline**:
+  - **AI Video (Free HF I2V — `HF_TOKEN`)**: Generates connected scenes by creating a Pollinations keyframe for Scene 1, animating it via Hugging Face ZeroGPU (`Lightricks/LTX-2-3` with native audio, or `multimodalart/wan2-1-fast`), and extracting each clip's final frame as the opening frame for the next scene.
+  - **Stock Video Mode (Free `PIXABAY_API_KEY` / `PEXELS_API_KEY`)**: Gemini outputs theme-locked 2–3 word `stock_query` keywords per scene so Pixabay/Pexels clips share a cohesive setting.
+  - **AI Motion Fallback**: Uses a shared per-job seed for consistent visual style, animated with 4-pattern FFmpeg pan/zoom/tilt motion.
+  - **Two Audio Modes**: Choose **Native AI Sound (No Narrator)** to preserve LTX-2.3's synthesized sound/voices, or **AI Voiceover + Captions** for `edge-tts` narration with burned-in subtitles.
 - **Low-Memory 24 FPS MP4 Compilation**: Uses single-threaded FFmpeg per-scene normalization (looping/trimming video clips or encoding image fallbacks to exact `edge-tts` narration durations at `1280×720`, `24` FPS, `libx264`/`aac`) and `concat` stream copy (`-c copy`, `-movflags +faststart`) to stay within Render's 512 MB RAM limit.
 - **Live 3-Stage Pipeline Stepper**: Tracks progress across `Generating Script` -> `Generating Visuals & Voiceover` -> `Rendering MP4`, plus an embedded HTML5 `<video>` player and one-click MP4 download.
 - **Sample Showcase Gallery**: Includes 3 pre-generated 15–30s showcase MP4s ready for instant playback and download.

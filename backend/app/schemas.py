@@ -42,7 +42,8 @@ class StoryboardResponse(BaseModel):
     scenes: list[SceneItem]
 
 
-GenerationMode = Literal["stock", "image"]
+GenerationMode = Literal["ai_video", "stock", "image"]
+AudioMode = Literal["voiceover", "native"]
 
 
 class RenderRequest(BaseModel):
@@ -51,7 +52,9 @@ class RenderRequest(BaseModel):
     title: str = Field(default="AI Short Video", min_length=1, max_length=140)
     topic: str = Field(default="", max_length=500)
     voice: str = Field(default="en-US-AriaNeural")
-    generation_mode: GenerationMode = "stock"
+    generation_mode: GenerationMode = "ai_video"
+    audio_mode: AudioMode = "voiceover"
+    chain_scenes: bool = True
     scenes: list[SceneItem] = Field(..., min_length=3, max_length=5)
 
 

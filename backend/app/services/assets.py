@@ -6,6 +6,9 @@ import logging
 import os
 import random
 import re
+import shutil
+import subprocess
+import tempfile
 import textwrap
 import time
 from io import BytesIO
@@ -20,6 +23,7 @@ from app.config import (
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
     get_ffmpeg_executable,
+    get_hf_token,
     get_pexels_api_key,
     get_pixabay_api_key,
     get_pollinations_api_key,
@@ -552,3 +556,212 @@ def generate_stock_video(
     if img_warning:
         note = f"{note} ({img_warning})"
     return img_path, "image", used_slide, note
+
+
+def probe_video_stream_info(video_path: Path) -> tuple[float, bool]:
+    """Return (duration_seconds, has_audio_stream) for a video file using FFmpeg."""
+    ffmpeg_exe = get_ffmpeg_executable()
+    if not ffmpeg_exe or not video_path.exists():
+        return 4.0, False
+    proc = subprocess.run([ffmpeg_exe, "-i", str(video_path)], capture_output=True, text=True)
+    stderr = proc.stderr or ""
+    duration = 4.0
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
+    if m:
+        h, mins, secs = int(m.group(1)), int(m.group(2)), float(m.group(3))
+        duration = max(0.5, h * 3600 + mins * 60 + secs)
+    has_audio = "Audio:" in stderr
+    return round(duration, 2), has_audio
+
+
+def extract_last_frame(video_path: Path, out_image_path: Path) -> Path | None:
+    """Extract the final frame of a video clip for seamless next-scene frame chaining."""
+    ffmpeg_exe = get_ffmpeg_executable()
+    if not ffmpeg_exe or not video_path.exists():
+        return None
+    out_image_path.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-sseof",
+            "-0.15",
+            "-i",
+            str(video_path),
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            str(out_image_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode == 0 and out_image_path.is_file() and out_image_path.stat().st_size > 1000:
+        return out_image_path
+    return None
+
+
+def _extract_gradio_video_path(result: object) -> Path | None:
+    """Normalize a gradio_client video prediction output into a local file Path."""
+    first = result[0] if isinstance(result, (list, tuple)) and result else result
+    if isinstance(first, dict):
+        first = first.get("video") or first.get("path") or first.get("url")
+    if isinstance(first, str) and first:
+        candidate = Path(first)
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _animate_image_ltx23(
+    image_path: Path,
+    prompt: str,
+    duration_seconds: float,
+    seed: int,
+    out_mp4_path: Path,
+    hf_token: str,
+    download_dir: Path,
+) -> Path:
+    """Animate a keyframe into a 1280x704 AI video with native audio via Lightricks/LTX-2-3."""
+    from gradio_client import Client, handle_file
+
+    clip_duration = round(max(3.0, min(6.0, float(duration_seconds))), 1)
+    client = Client(
+        "Lightricks/LTX-2-3",
+        token=hf_token or None,
+        download_files=str(download_dir),
+        verbose=False,
+    )
+    result = client.predict(
+        input_image=handle_file(str(image_path)),
+        prompt=prompt,
+        duration=clip_duration,
+        enhance_prompt=False,
+        seed=seed,
+        randomize_seed=False,
+        height=704,
+        width=1280,
+        api_name="/generate_video",
+    )
+    vid_path = _extract_gradio_video_path(result)
+    if not vid_path or vid_path.stat().st_size < 10000:
+        raise AssetGenerationError("LTX-2-3 returned no valid MP4 file.")
+    out_mp4_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(vid_path, out_mp4_path)
+    return out_mp4_path
+
+
+def _animate_image_wan21(
+    image_path: Path,
+    prompt: str,
+    duration_seconds: float,
+    seed: int,
+    out_mp4_path: Path,
+    hf_token: str,
+    download_dir: Path,
+) -> Path:
+    """Animate a keyframe via multimodalart/wan2-1-fast ZeroGPU Space as secondary fallback."""
+    from gradio_client import Client, handle_file
+
+    clip_duration = round(max(2.0, min(5.0, float(duration_seconds))), 1)
+    client = Client(
+        "multimodalart/wan2-1-fast",
+        token=hf_token or None,
+        download_files=str(download_dir),
+        verbose=False,
+    )
+    result = client.predict(
+        input_image=handle_file(str(image_path)),
+        prompt=prompt,
+        height=512,
+        width=896,
+        duration_seconds=clip_duration,
+        guidance_scale=1.0,
+        steps=4,
+        seed=seed,
+        randomize_seed=False,
+        api_name="/generate_video",
+    )
+    vid_path = _extract_gradio_video_path(result)
+    if not vid_path or vid_path.stat().st_size < 10000:
+        raise AssetGenerationError("Wan2.1-Fast returned no valid MP4 file.")
+    out_mp4_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(vid_path, out_mp4_path)
+    return out_mp4_path
+
+
+def generate_hf_ai_video(
+    prompt: str,
+    out_mp4_path: Path,
+    keyframe_jpg_path: Path,
+    scene_number: int,
+    duration_seconds: float = 4.5,
+    seed: int | None = None,
+    start_frame_path: Path | None = None,
+    used_urls: set[str] | None = None,
+    skip_hf_video: bool = False,
+) -> tuple[Path, str, bool, str | None]:
+    """
+    Generate a connected AI video clip via Image-to-Video on Hugging Face ZeroGPU Spaces.
+
+    Reuses `start_frame_path` (last frame of previous scene) when provided, otherwise creates
+    a consistent Pollinations keyframe image, then animates it via Lightricks/LTX-2-3 (with
+    native audio) or multimodalart/wan2-1-fast. Falls back cleanly to animated Ken Burns image.
+    """
+    cleaned_prompt = " ".join(prompt.split())
+    chosen_seed = seed if seed is not None else random.randint(1000, 999999)
+
+    if start_frame_path and start_frame_path.is_file():
+        keyframe_jpg_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(start_frame_path, keyframe_jpg_path)
+        used_slide = False
+        img_warning = None
+    else:
+        _, used_slide, img_warning = generate_scene_image(
+            cleaned_prompt,
+            keyframe_jpg_path,
+            scene_number=scene_number,
+            seed=chosen_seed,
+            used_urls=used_urls,
+        )
+
+    if skip_hf_video:
+        note = f"Scene {scene_number}: HF ZeroGPU skipped after quota limit; used animated keyframe."
+        if img_warning:
+            note = f"{note} ({img_warning})"
+        return keyframe_jpg_path, "image", used_slide, note
+
+    hf_token = get_hf_token()
+    errors: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="hf_vid_") as tmp_dir:
+        dl_dir = Path(tmp_dir)
+        for label, fn in (
+            ("LTX-2-3", _animate_image_ltx23),
+            ("Wan2.1-Fast", _animate_image_wan21),
+        ):
+            try:
+                fn(
+                    keyframe_jpg_path,
+                    cleaned_prompt,
+                    duration_seconds,
+                    chosen_seed,
+                    out_mp4_path,
+                    hf_token,
+                    dl_dir,
+                )
+                return out_mp4_path, "video", False, img_warning
+            except Exception as exc:
+                err_str = str(exc).strip().splitlines()[-1][:180]
+                logger.warning("Scene %s HF %s failed: %s", scene_number, label, err_str)
+                errors.append(f"{label}: {err_str}")
+                if "quota" in err_str.lower():
+                    break
+
+    note = (
+        f"Scene {scene_number}: HF Image-to-Video unavailable ({'; '.join(errors)}); "
+        "used animated keyframe."
+    )
+    if img_warning:
+        note = f"{note} ({img_warning})"
+    return keyframe_jpg_path, "image", used_slide, note

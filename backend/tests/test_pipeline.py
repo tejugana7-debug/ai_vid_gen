@@ -13,7 +13,13 @@ from PIL import Image
 from app import config
 from app.main import app
 from app.services import assets, storyboard
-from app.services.assets import generate_scene_audio, generate_stock_video
+from app.services.assets import (
+    extract_last_frame,
+    generate_hf_ai_video,
+    generate_scene_audio,
+    generate_stock_video,
+    probe_video_stream_info,
+)
 from app.services.compiler import compile_video
 
 
@@ -207,6 +213,7 @@ def test_health_reports_free_modes():
     body = health_resp.json()
     assert "pollinations_configured" in body
     assert "stock_video_configured" in body
+    assert "hf_video_configured" in body
 
 
 def test_video_clip_and_audio_compilation_with_captions(tmp_path: Path):
@@ -312,3 +319,70 @@ def test_generate_stock_video_prioritizes_stock_query(monkeypatch, tmp_path: Pat
     assert path2 == tmp_path / "stock_2.jpg"
     assert media_type2 == "image"
     assert "PIXABAY_API_KEY" in (warning2 or "")
+
+
+def test_hf_ai_video_chaining_and_native_audio_compile(monkeypatch, tmp_path: Path):
+    ffmpeg_exe = config.get_ffmpeg_executable()
+    assert ffmpeg_exe
+
+    # Create a real 1.5s clip with a native audio stream
+    sample_vid = tmp_path / "ltx_sample.mp4"
+    subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=teal:s=640x360:d=1.5:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1.5",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(sample_vid),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+    dur, has_aud = probe_video_stream_info(sample_vid)
+    assert dur >= 1.4 and has_aud is True
+
+    last_frame = tmp_path / "last_frame.jpg"
+    extracted = extract_last_frame(sample_vid, last_frame)
+    assert extracted == last_frame and last_frame.exists()
+
+    monkeypatch.setattr(assets, "get_hf_token", lambda: "hf_test_token")
+    monkeypatch.setattr(
+        assets,
+        "_animate_image_ltx23",
+        lambda img, prompt, d, s, out_mp4, tok, dl: out_mp4.write_bytes(sample_vid.read_bytes()) and out_mp4,
+    )
+    out_chained = tmp_path / "scene_2.mp4"
+    path, media_type, used_slide, warning = generate_hf_ai_video(
+        "Agent leaps across neon rooftop in rain",
+        out_chained,
+        tmp_path / "scene_2_kf.jpg",
+        scene_number=2,
+        start_frame_path=last_frame,
+    )
+    assert path == out_chained
+    assert media_type == "video"
+    assert used_slide is False
+    assert warning is None
+
+    # Test native-audio compilation (audio_path=None) + silent fallback image
+    img_fallback = tmp_path / "scene_3.jpg"
+    Image.new("RGB", (1280, 720), color=(20, 30, 50)).save(img_fallback)
+    out_native = tmp_path / "native_final.mp4"
+    total_dur = compile_video([(out_chained, None), (img_fallback, None)], out_native)
+    assert out_native.exists() and out_native.stat().st_size > 10000
+    final_dur, final_has_aud = probe_video_stream_info(out_native)
+    assert final_has_aud is True
+    assert abs(total_dur - final_dur) < 0.5
