@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import random
 import re
@@ -17,9 +18,14 @@ import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.config import (
+    DEFAULT_VIDEO_MODEL,
     VIDEO_HEIGHT,
+    VIDEO_MODEL_BY_ID,
     VIDEO_WIDTH,
+    get_default_video_model,
     get_ffmpeg_executable,
+    get_pexels_api_key,
+    get_pixabay_api_key,
     get_pollinations_api_key,
 )
 
@@ -353,3 +359,263 @@ def generate_scene_image(
     )
     _create_fallback_slide(cleaned_prompt, scene_number, out_path)
     return out_path, True, warning
+
+
+def _clamp_video_duration(duration_seconds: float, model_id: str) -> int:
+    """Clamp requested clip duration to the selected Pollinations video model's bounds."""
+    meta = VIDEO_MODEL_BY_ID.get(model_id) or VIDEO_MODEL_BY_ID[DEFAULT_VIDEO_MODEL]
+    min_d = int(meta.get("min_duration") or 4)
+    max_d = int(meta.get("max_duration") or 10)
+    target = max(1, int(math.ceil(duration_seconds)))
+    return max(min_d, min(max_d, target))
+
+
+def _download_valid_mp4(url: str, out_mp4_path: Path, headers: dict[str, str] | None = None) -> bool:
+    """Download an MP4 clip up to 30 MB and verify its MP4 header."""
+    resp = requests.get(url, headers=headers or {}, timeout=45, stream=True)
+    resp.raise_for_status()
+    chunks: list[bytes] = []
+    total = 0
+    for chunk in resp.iter_content(chunk_size=65536):
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > 30 * 1024 * 1024:
+            raise ValueError("Video clip exceeds 30 MB safety cap")
+        chunks.append(chunk)
+    payload = b"".join(chunks)
+    if len(payload) < 10000 or b"ftyp" not in payload[:64]:
+        raise ValueError("Downloaded stream is not a valid MP4")
+    out_mp4_path.parent.mkdir(parents=True, exist_ok=True)
+    out_mp4_path.write_bytes(payload)
+    return True
+
+
+def _fetch_pixabay_video(
+    prompt: str,
+    out_mp4_path: Path,
+    used_urls: set[str] | None = None,
+) -> str | None:
+    """Fetch a free HD stock MP4 clip from Pixabay Video API (requires free PIXABAY_API_KEY)."""
+    api_key = get_pixabay_api_key()
+    if not api_key:
+        return None
+    seen = used_urls if used_urls is not None else set()
+
+    for query in _extract_search_queries(prompt):
+        try:
+            resp = requests.get(
+                "https://pixabay.com/api/videos/",
+                params={
+                    "key": api_key,
+                    "q": query,
+                    "video_type": "film",
+                    "per_page": 8,
+                    "safesearch": "true",
+                },
+                timeout=15,
+            )
+            if not resp.ok:
+                continue
+            for hit in resp.json().get("hits", []):
+                videos = hit.get("videos") or {}
+                candidate = videos.get("medium") or videos.get("large") or videos.get("small") or {}
+                vid_url = candidate.get("url")
+                if not vid_url or vid_url in seen:
+                    continue
+                if (candidate.get("size") or 0) > 25 * 1024 * 1024:
+                    continue
+                try:
+                    _download_valid_mp4(vid_url, out_mp4_path)
+                    seen.add(vid_url)
+                    return f"Pixabay ('{query}')"
+                except Exception:
+                    continue
+        except Exception as exc:
+            logger.warning("Pixabay video search failed for '%s': %s", query, exc)
+    return None
+
+
+def _fetch_pexels_video(
+    prompt: str,
+    out_mp4_path: Path,
+    used_urls: set[str] | None = None,
+) -> str | None:
+    """Fetch a free HD stock MP4 clip from Pexels Video API (requires free PEXELS_API_KEY)."""
+    api_key = get_pexels_api_key()
+    if not api_key:
+        return None
+    seen = used_urls if used_urls is not None else set()
+    headers = {"Authorization": api_key, "User-Agent": "AIVideoStudio/1.0"}
+
+    for query in _extract_search_queries(prompt):
+        try:
+            resp = requests.get(
+                "https://api.pexels.com/videos/search",
+                params={"query": query, "orientation": "landscape", "per_page": 8},
+                headers=headers,
+                timeout=15,
+            )
+            if not resp.ok:
+                continue
+            for video in resp.json().get("videos", []):
+                files = sorted(
+                    [f for f in video.get("video_files", []) if f.get("file_type") == "video/mp4"],
+                    key=lambda f: abs((f.get("width") or 0) - VIDEO_WIDTH),
+                )
+                for vf in files:
+                    vid_url = vf.get("link")
+                    if not vid_url or vid_url in seen or (vf.get("width") or 0) < 640:
+                        continue
+                    try:
+                        _download_valid_mp4(vid_url, out_mp4_path, headers=headers)
+                        seen.add(vid_url)
+                        return f"Pexels ('{query}')"
+                    except Exception:
+                        continue
+        except Exception as exc:
+            logger.warning("Pexels video search failed for '%s': %s", query, exc)
+    return None
+
+
+def generate_stock_video(
+    prompt: str,
+    out_mp4_path: Path,
+    fallback_jpg_path: Path,
+    scene_number: int,
+    seed: int | None = None,
+    used_urls: set[str] | None = None,
+) -> tuple[Path, str, bool, str | None]:
+    """
+    Fetch a free HD stock MP4 clip (Pixabay -> Pexels), falling back to an animated-ready image.
+
+    Returns (asset_path, media_type, used_fallback_slide, warning).
+    """
+    cleaned_prompt = " ".join(prompt.split())
+    matched = _fetch_pixabay_video(cleaned_prompt, out_mp4_path, used_urls=used_urls)
+    if not matched:
+        matched = _fetch_pexels_video(cleaned_prompt, out_mp4_path, used_urls=used_urls)
+    if matched:
+        return out_mp4_path, "video", False, None
+
+    has_stock_key = bool(get_pixabay_api_key() or get_pexels_api_key())
+    img_path, used_slide, img_warning = generate_scene_image(
+        cleaned_prompt,
+        fallback_jpg_path,
+        scene_number=scene_number,
+        seed=seed,
+        used_urls=used_urls,
+    )
+    if has_stock_key:
+        note = f"Scene {scene_number}: No matching stock clip found; used animated image."
+    else:
+        note = f"Scene {scene_number}: No PIXABAY_API_KEY/PEXELS_API_KEY set; used animated image."
+    if img_warning:
+        note = f"{note} ({img_warning})"
+    return img_path, "image", used_slide, note
+
+
+def generate_scene_video(
+    prompt: str,
+    out_mp4_path: Path,
+    fallback_jpg_path: Path,
+    scene_number: int,
+    duration_seconds: float,
+    model: str | None = None,
+    seed: int | None = None,
+    max_attempts: int = 2,
+    used_urls: set[str] | None = None,
+    skip_paid_video: bool = False,
+) -> tuple[Path, str, bool, str | None]:
+    """
+    Generate a motion video clip via Pollinations Video API (paid balance), then free
+    Pixabay/Pexels stock video, then image + Ken Burns motion fallback.
+
+    Returns (asset_path, media_type, used_fallback_slide, warning).
+    """
+    cleaned_prompt = " ".join(prompt.split())
+    api_key = "" if skip_paid_video else get_pollinations_api_key()
+    last_error: str | None = "Pollinations video skipped (paid balance required)" if skip_paid_video else None
+
+    if not api_key and not skip_paid_video:
+        last_error = "POLLINATIONS_API_KEY not configured"
+
+    if api_key:
+        chosen_model = model if model in VIDEO_MODEL_BY_ID else get_default_video_model()
+        clip_duration = _clamp_video_duration(duration_seconds, chosen_model)
+        chosen_seed = seed if seed is not None else random.randint(1000, 999999)
+        encoded_prompt = quote(cleaned_prompt, safe="")
+        url = f"https://gen.pollinations.ai/video/{encoded_prompt}"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "AIVideoStudio/1.0",
+        }
+        params = {
+            "model": chosen_model,
+            "duration": clip_duration,
+            "aspectRatio": "16:9",
+            "seed": chosen_seed,
+            "nologo": "true",
+        }
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                resp = requests.get(url, params=params, headers=headers, timeout=180)
+                if resp.status_code in (401, 402, 403):
+                    last_error = f"Pollinations video rejected request (HTTP {resp.status_code})"
+                    break
+                if resp.status_code == 429:
+                    last_error = "Pollinations video rate-limited (HTTP 429)"
+                    if attempt < max_attempts:
+                        time.sleep(4)
+                        continue
+                    break
+
+                resp.raise_for_status()
+                content_type = resp.headers.get("Content-Type", "").lower()
+                payload = resp.content
+                has_mp4_header = b"ftyp" in payload[:64]
+                if ("video" not in content_type and not has_mp4_header) or len(payload) < 10000:
+                    raise ValueError(
+                        f"Unexpected video response (type='{content_type}', bytes={len(payload)})"
+                    )
+
+                out_mp4_path.parent.mkdir(parents=True, exist_ok=True)
+                out_mp4_path.write_bytes(payload)
+                return out_mp4_path, "video", False, None
+            except Exception as exc:
+                last_error = str(exc)
+                logger.warning(
+                    "Scene %s Pollinations video attempt %s/%s (%s) failed: %s",
+                    scene_number,
+                    attempt,
+                    max_attempts,
+                    chosen_model,
+                    exc,
+                )
+                if attempt < max_attempts:
+                    time.sleep(3)
+
+    # Free stock video fallback before image + Ken Burns fallback
+    stock_match = _fetch_pixabay_video(cleaned_prompt, out_mp4_path, used_urls=used_urls)
+    if not stock_match:
+        stock_match = _fetch_pexels_video(cleaned_prompt, out_mp4_path, used_urls=used_urls)
+    if stock_match:
+        return (
+            out_mp4_path,
+            "video",
+            False,
+            f"Scene {scene_number}: Used free {stock_match} clip after {last_error}.",
+        )
+
+    img_path, used_slide, img_warning = generate_scene_image(
+        cleaned_prompt,
+        fallback_jpg_path,
+        scene_number=scene_number,
+        seed=seed,
+        used_urls=used_urls,
+    )
+    fallback_note = f"Scene {scene_number}: AI video unavailable ({last_error}); used animated image."
+    if img_warning:
+        fallback_note = f"{fallback_note} ({img_warning})"
+    return img_path, "image", used_slide, fallback_note

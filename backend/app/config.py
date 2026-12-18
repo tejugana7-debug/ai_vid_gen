@@ -59,6 +59,55 @@ VOICE_PRESETS = [
 
 VALID_VOICE_IDS = {voice["id"] for voice in VOICE_PRESETS}
 
+VIDEO_MODEL_PRESETS = [
+    {
+        "id": "prunaai/p-video",
+        "label": "P-Video 720p (Fast & Budget)",
+        "min_duration": 1,
+        "max_duration": 10,
+        "default_duration": 5,
+    },
+    {
+        "id": "bytedance/seedance-1-pro-fast",
+        "label": "Seedance 1 Pro Fast (Smooth Motion)",
+        "min_duration": 2,
+        "max_duration": 10,
+        "default_duration": 5,
+    },
+    {
+        "id": "lightricks/ltx-2.5-fast",
+        "label": "LTX 2.5 Fast (6s+ Cinematic)",
+        "min_duration": 6,
+        "max_duration": 20,
+        "default_duration": 6,
+    },
+    {
+        "id": "alibaba/wan-3.0",
+        "label": "Wan 3.0 (High Detail Motion)",
+        "min_duration": 2,
+        "max_duration": 15,
+        "default_duration": 5,
+    },
+    {
+        "id": "google/veo-3.1-fast",
+        "label": "Google Veo 3.1 Fast (Premium Cinema)",
+        "min_duration": 4,
+        "max_duration": 8,
+        "default_duration": 4,
+    },
+]
+
+VIDEO_MODEL_BY_ID = {model["id"]: model for model in VIDEO_MODEL_PRESETS}
+VALID_VIDEO_MODEL_IDS = set(VIDEO_MODEL_BY_ID.keys())
+DEFAULT_VIDEO_MODEL = "prunaai/p-video"
+
+
+def get_default_video_model() -> str:
+    """Return configured POLLINATIONS_VIDEO_MODEL if valid, else DEFAULT_VIDEO_MODEL."""
+    load_dotenv(dotenv_path=ENV_PATH, override=False)
+    configured = os.getenv("POLLINATIONS_VIDEO_MODEL", "").strip()
+    return configured if configured in VALID_VIDEO_MODEL_IDS else DEFAULT_VIDEO_MODEL
+
 
 def get_gemini_api_key() -> str:
     """Return GEMINI_API_KEY from environment (re-reading .env if updated)."""
@@ -70,6 +119,18 @@ def get_pollinations_api_key() -> str:
     """Return optional POLLINATIONS_API_KEY from environment."""
     load_dotenv(dotenv_path=ENV_PATH, override=True)
     return os.getenv("POLLINATIONS_API_KEY", "").strip()
+
+
+def get_pixabay_api_key() -> str:
+    """Return optional free PIXABAY_API_KEY from environment."""
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    return os.getenv("PIXABAY_API_KEY", "").strip()
+
+
+def get_pexels_api_key() -> str:
+    """Return optional free PEXELS_API_KEY from environment."""
+    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    return os.getenv("PEXELS_API_KEY", "").strip()
 
 
 def get_cors_origins() -> list[str]:

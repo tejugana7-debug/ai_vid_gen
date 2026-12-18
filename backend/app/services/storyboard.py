@@ -66,7 +66,7 @@ Requirements:
 2. Return EXACTLY {scene_count} scenes numbered sequentially from 1 to {scene_count}.
 3. For each scene, write:
    - "narration": Natural spoken voiceover text, crisp and engaging, 12 to 20 words per scene (so the full {scene_count}-scene video lasts roughly 15 to 30 seconds). No stage directions, no markdown, no speaker labels.
-   - "visual_prompt": Rich, vivid widescreen (16:9) visual description for an AI image generator matching the "{style}" style. Describe subject, setting, lighting, composition, and mood. Do NOT request text overlays, subtitles, watermarks, or split panels.
+   - "visual_prompt": Rich, vivid widescreen (16:9) visual description for an AI video/image generator matching the "{style}" style. Describe subject, dynamic motion/action, camera movement, setting, lighting, and mood. Do NOT request text overlays, subtitles, watermarks, or split panels.
 """
 
     client = genai.Client(api_key=api_key)

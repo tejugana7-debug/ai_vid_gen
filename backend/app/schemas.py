@@ -41,12 +41,17 @@ class StoryboardResponse(BaseModel):
     scenes: list[SceneItem]
 
 
+GenerationMode = Literal["video", "stock", "image"]
+
+
 class RenderRequest(BaseModel):
     """Payload to generate audio/visual assets and compile the final MP4."""
 
     title: str = Field(default="AI Short Video", min_length=1, max_length=140)
     topic: str = Field(default="", max_length=500)
     voice: str = Field(default="en-US-AriaNeural")
+    generation_mode: GenerationMode = "video"
+    video_model: str | None = None
     scenes: list[SceneItem] = Field(..., min_length=3, max_length=5)
 
 
@@ -56,7 +61,9 @@ class SceneAssetStatus(BaseModel):
     scene_number: int
     narration: str
     visual_prompt: str
+    media_type: Literal["video", "image"] = "image"
     image_url: str | None = None
+    video_url: str | None = None
     audio_url: str | None = None
     duration_seconds: float | None = None
     used_fallback_visual: bool = False

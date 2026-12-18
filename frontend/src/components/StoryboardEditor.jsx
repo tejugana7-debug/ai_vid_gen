@@ -71,7 +71,18 @@ export default function StoryboardEditor({
 
                 {/* Visual Preview */}
                 <div className="mb-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
-                  {asset?.image_url ? (
+                  {asset?.video_url ? (
+                    <video
+                      key={asset.video_url}
+                      src={resolveApiUrl(asset.video_url)}
+                      controls
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                      className="aspect-video w-full bg-black object-cover"
+                    />
+                  ) : asset?.image_url ? (
                     <img
                       src={resolveApiUrl(asset.image_url)}
                       alt={`Scene ${scene.scene_number} preview`}
@@ -81,7 +92,7 @@ export default function StoryboardEditor({
                     <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 text-slate-500">
                       <ImageIcon className="h-7 w-7 opacity-60" />
                       <span className="text-xs">
-                        16:9 visual will appear here during rendering
+                        16:9 visual or AI video clip will appear here during rendering
                       </span>
                     </div>
                   )}
